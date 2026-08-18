@@ -46,6 +46,15 @@ describe(AssetJobRepository.name, () => {
       await expect(consume(stream)).resolves.toEqual([expect.objectContaining({ id: asset.id })]);
     });
 
+    it('should queue an asset with missing thumbnails when job status is missing', async () => {
+      const { ctx, sut } = setup();
+      const { user } = await ctx.newUser();
+      const { asset } = await ctx.newAsset({ ownerId: user.id });
+
+      const stream = sut.streamForThumbnailJob({ force: false, fullsizeEnabled: false });
+      await expect(consume(stream)).resolves.toEqual([expect.objectContaining({ id: asset.id })]);
+    });
+
     it('should skip assets without missing thumbnails', async () => {
       const { ctx, sut } = setup();
       const { user } = await ctx.newUser();

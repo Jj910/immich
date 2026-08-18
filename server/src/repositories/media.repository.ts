@@ -145,8 +145,23 @@ export class MediaRepository {
     }
   }
 
-  decodeImage(input: string | Buffer, options: DecodeToBufferOptions) {
-    return this.getImageDecodingPipeline(input, options).raw().toBuffer({ resolveWithObject: true });
+  async decodeImage(input: string | Buffer, options: DecodeToBufferOptions) {
+    try {
+      return await this.getImageDecodingPipeline(input, options).raw().toBuffer({ resolveWithObject: true });
+    } catch (error) {
+      if (this.shouldRetryDecodeWithBuffer(input, error)) {
+        this.logger.debug(`Retrying image decoding from file buffer after dcrawload error for ${input}`);
+        const buffer = await fs.readFile(input);
+        return this.getImageDecodingPipeline(buffer, options).raw().toBuffer({ resolveWithObject: true });
+      }
+
+      throw error;
+    }
+  }
+
+  private shouldRetryDecodeWithBuffer(input: string | Buffer, error: unknown): input is string {
+    const message = error instanceof Error ? error.message : String(error);
+    return typeof input === 'string' && message.includes('dcrawload: unable to unpack: Unsupported file format or not RAW file');
   }
 
   private applyEdits(pipeline: sharp.Sharp, edits: AssetEditActionItem[]): sharp.Sharp {

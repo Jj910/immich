@@ -81,10 +81,16 @@ select
   "asset"."isEdited"
 from
   "asset"
-  inner join "asset_job_status" on "asset_job_status"."assetId" = "asset"."id"
 where
   "asset"."deletedAt" is null
   and "asset"."visibility" != 'hidden'
+  and exists (
+    select
+    from
+      "asset_exif"
+    where
+      "asset_exif"."assetId" = "asset"."id"
+  )
   and (
     not exists (
       select
