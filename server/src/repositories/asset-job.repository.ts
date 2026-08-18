@@ -69,8 +69,9 @@ export class AssetJobRepository {
       .where('asset.visibility', '!=', sql.lit(AssetVisibility.Hidden))
       .$if(!options.force, (qb) =>
         qb
-          // If there aren't any entries, metadata extraction hasn't run yet which is required for thumbnails
-          .innerJoin('asset_job_status', 'asset_job_status.assetId', 'asset.id')
+          .where(({ exists, selectFrom }) =>
+            exists(selectFrom('asset_exif').whereRef('asset_exif.assetId', '=', 'asset.id')),
+          )
           .where(({ and, eb, exists, not, or, selectFrom }) => {
             const file = (type: AssetFileType) =>
               selectFrom('asset_file').whereRef('assetId', '=', 'asset.id').where('type', '=', sql.lit(type));
