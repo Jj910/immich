@@ -1,8 +1,9 @@
 import sharp from 'sharp';
+import fs from 'node:fs/promises';
 import { AssetFace } from 'src/database';
 import { AssetEditAction, MirrorAxis } from 'src/dtos/editing.dto';
 import { AssetOcrResponseDto } from 'src/dtos/ocr.dto';
-import { SourceType } from 'src/enum';
+import { Colorspace, SourceType } from 'src/enum';
 import { LoggingRepository } from 'src/repositories/logging.repository';
 import { BoundingBox } from 'src/repositories/machine-learning.repository';
 import { MediaRepository } from 'src/repositories/media.repository';
@@ -67,6 +68,46 @@ describe(MediaRepository.name, () => {
   beforeEach(() => {
     // eslint-disable-next-line no-sparse-arrays
     sut = new MediaRepository(automock(LoggingRepository, { args: [, { getEnv: () => ({}) }], strict: false }));
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  describe('decodeImage', () => {
+    it('should retry with file buffer on dcraw unsupported format errors', async () => {
+      const output = { data: Buffer.from('decoded'), info: { width: 1, height: 1, channels: 3 } };
+      const options = { colorspace: Colorspace.Srgb, processInvalidImages: false };
+      const toBuffer = vi
+        .fn()
+        .mockRejectedValueOnce(new Error('dcrawload: unable to unpack: Unsupported file format or not RAW file'))
+        .mockResolvedValueOnce(output);
+
+      const getPipelineSpy = vi.spyOn(sut as any, 'getImageDecodingPipeline').mockReturnValue({
+        raw: () => ({ toBuffer }),
+      } as any);
+      const readFileSpy = vi.spyOn(fs, 'readFile').mockResolvedValueOnce(Buffer.from('jpeg'));
+
+      await expect(sut.decodeImage('/data/user/asset.raw', options)).resolves.toEqual(output);
+
+      expect(readFileSpy).toHaveBeenCalledWith('/data/user/asset.raw');
+      expect(getPipelineSpy).toHaveBeenNthCalledWith(1, '/data/user/asset.raw', options);
+      expect(Buffer.isBuffer(getPipelineSpy.mock.calls[1][0])).toBe(true);
+      expect(getPipelineSpy).toHaveBeenNthCalledWith(2, expect.any(Buffer), options);
+    });
+
+    it('should not retry for non-dcraw errors', async () => {
+      const options = { colorspace: Colorspace.Srgb, processInvalidImages: false };
+      const toBuffer = vi.fn().mockRejectedValueOnce(new Error('unknown decode error'));
+
+      vi.spyOn(sut as any, 'getImageDecodingPipeline').mockReturnValue({
+        raw: () => ({ toBuffer }),
+      } as any);
+      const readFileSpy = vi.spyOn(fs, 'readFile');
+
+      await expect(sut.decodeImage('/data/user/asset.raw', options)).rejects.toThrow('unknown decode error');
+      expect(readFileSpy).not.toHaveBeenCalled();
+    });
   });
 
   describe('applyEdits (single actions)', () => {
